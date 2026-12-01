@@ -1,0 +1,46 @@
+name: Package Kurumi v1.0.0
+
+on:
+  push:
+    branches:
+      - publish-kurumi-v1-asset
+
+permissions:
+  contents: write
+
+jobs:
+  attach:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Verify the source tag and build its download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init -q .
+          git remote add origin https://github.com/qthe138/fx-kurumi-muse.git
+          git fetch -q --depth=1 origin refs/tags/v1.0.0
+          git checkout -q --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 49f9af9bbe3f7ea3ed10fb8788c69b4316499f88
+          sha256sum --check SHA256SUMS >/dev/null
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED, ZIP_STORED
+
+          manifest = Path('SHA256SUMS')
+          assets = [Path(line.split('  ', 1)[1]) for line in manifest.read_text().splitlines()]
+          files = sorted([*assets, Path('README.md'), Path('CHANGELOG.md'), manifest], key=lambda p: p.as_posix())
+          assert len(files) == 40
+          archive = Path('fx-kurumi-muse-v1.0.0.zip')
+          with ZipFile(archive, 'w') as output:
+              for path in files:
+                  entry = ZipInfo(f'{archive.stem}/{path.as_posix()}', (2026, 12, 2, 0, 0, 0))
+                  entry.create_system = 3
+                  entry.external_attr = 0o100644 << 16
+                  entry.compress_type = ZIP_DEFLATED if path.suffix in ('.txt', '.md') or path == manifest else ZIP_STORED
+                  output.writestr(entry, path.read_bytes())
+          PY
+          echo '4ddb670f055faef268109f5ff7dad9ec960054e3e8a46f511897b939791f2daf  fx-kurumi-muse-v1.0.0.zip' | sha256sum --check
+          gh release upload v1.0.0 fx-kurumi-muse-v1.0.0.zip --repo qthe138/fx-kurumi-muse
